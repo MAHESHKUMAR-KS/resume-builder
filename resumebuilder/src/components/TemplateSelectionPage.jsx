@@ -271,13 +271,14 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
                       </div>
                     </div>
                     
-                    <div className="mb-3 p-2 bg-gray-50 rounded border border-gray-200 overflow-hidden">
-                      <div className="transform scale-50 origin-top-left -translate-x-1/2 -translate-y-1/2">
+                    <div className="mb-3 p-2 bg-gray-50 rounded border border-gray-200 overflow-hidden" style={{ height: '200px' }}>
+                      <div className="transform origin-top-left" style={{ transform: 'scale(0.32)', transformOrigin: 'top left' }}>
                         <Suspense fallback={<div className="text-xs text-center py-8 text-gray-500">Loading preview...</div>}>
                           <div className="max-w-[210mm] bg-white text-black text-xs">
                             <TemplateSelector 
                               currentTemplateId={template.id}
                               templateVariants={templateVariants[template.id] || {}}
+                              mockData={true}
                             />
                           </div>
                         </Suspense>

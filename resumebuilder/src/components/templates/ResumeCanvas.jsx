@@ -6,10 +6,8 @@ const ResumeCanvas = ({ children }) => {
       <div 
         className="bg-white shadow-lg overflow-hidden"
         style={{
-          width: '210mm',
-          minHeight: '297mm',
-          maxWidth: '794px',
-          maxHeight: '1123px',
+          width: '794px',
+          height: '1123px',
           boxSizing: 'border-box'
         }}
       >
