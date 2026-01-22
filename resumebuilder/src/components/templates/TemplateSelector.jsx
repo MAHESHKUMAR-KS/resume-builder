@@ -78,7 +78,12 @@ const TemplateSelector = ({ currentTemplateId, templateVariants, mockData } = {}
     const { experienceLevel, isStudent, educationLevel } = resumeData.personal;
     
     // Use effectiveTemplateId to determine which template to use
-    const templateId = effectiveTemplateId;
+    // Extract base template ID from variant ID if needed
+    const baseTemplateId = effectiveTemplateId.split('-')[0];
+    
+    // Check if base template exists, otherwise use classic fallback
+    const templateExists = baseTemplateId in TEMPLATES;
+    const templateId = templateExists ? baseTemplateId : 'classic';
     
     // Get the base configuration from the registry
     const baseConfig = TEMPLATES[templateId]?.defaultConfig || TEMPLATES.classic.defaultConfig;
@@ -128,11 +133,17 @@ const TemplateSelector = ({ currentTemplateId, templateVariants, mockData } = {}
     ...currentTemplateVariants,
     // Override with template selection variant if needed
     showPhoto: currentTemplateVariants.showPhoto !== undefined ? currentTemplateVariants.showPhoto : templateSelectionVariant.photo,
-    experienceLevel: currentTemplateVariants.experienceLevel || templateSelectionVariant.experience
+    experienceLevel: currentTemplateVariants.experienceLevel || templateSelectionVariant.experience,
+    headerAlignment: currentTemplateVariants.headerAlignment || 'left',
+    skillsFirst: currentTemplateVariants.skillsFirst !== undefined ? currentTemplateVariants.skillsFirst : false,
+    experiencePriority: currentTemplateVariants.experiencePriority !== undefined ? currentTemplateVariants.experiencePriority : false,
+    enhancedSkillsDisplay: currentTemplateVariants.enhancedSkillsDisplay !== undefined ? currentTemplateVariants.enhancedSkillsDisplay : false
   };
     
   // Get the template component from the registry
-  const TemplateComponent = TEMPLATES[effectiveTemplateId]?.component || TEMPLATES.classic.component;
+  const baseTemplateId = effectiveTemplateId.split('-')[0];
+  const templateId = baseTemplateId in TEMPLATES ? baseTemplateId : 'classic';
+  const TemplateComponent = TEMPLATES[templateId]?.component || TEMPLATES.classic.component;
   
   return <TemplateComponent {...finalConfig} />;
 };

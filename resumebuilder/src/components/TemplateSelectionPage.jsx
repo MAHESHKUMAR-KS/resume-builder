@@ -1,57 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useResume } from '../context/ResumeContext';
 import TemplateSelector from './templates/TemplateSelector';
-import TEMPLATES from './templates/TemplateRegistry';
+import { generateExpandedTemplateList, scoreTemplateVariant, applyFallbackLogic } from './templates/TemplateVariants';
 import { Suspense } from 'react';
 
 const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
-  const { resumeData, currentTemplate, updateTemplate, updateTemplateVariant, updateTemplateSelection, updateTemplateVariantDirect } = useResume();
+  const { resumeData, currentTemplate, updateTemplate, updateTemplateVariant } = useResume();
+  
+  // Memoize user data to prevent unnecessary re-renders
+  const userData = useMemo(() => ({
+    experienceLevel: resumeData.personal?.experienceLevel,
+    isStudent: resumeData.personal?.isStudent
+  }), [resumeData.personal?.experienceLevel, resumeData.personal?.isStudent]);
+  
   const [selectedFilters, setSelectedFilters] = useState({
     experienceLevel: '',
     layout: 'ats-safe',
     style: 'professional',
-    photo: 'any' // 'any', 'with', 'without'
+    photo: 'any',
+    density: 'any'
   });
   
-  // Initialize template variants from resumeData
-  useEffect(() => {
-    if (resumeData.templateVariants) {
-      setTemplateVariants(resumeData.templateVariants);
-    }
-  }, [resumeData.templateVariants]);
-  
-  const [templateVariants, setTemplateVariants] = useState({});
-
-  const templates = [
-    {
-      id: 'classic',
-      name: TEMPLATES.classic.name,
-      description: TEMPLATES.classic.description,
-      experienceLevels: ['all', 'no-experience', 'less-than-3', '3-5', '5-10', '10-plus'],
-      isRecommended: resumeData.personal.isStudent ? false : (resumeData.personal.experienceLevel === 'less-than-3' || resumeData.personal.experienceLevel === '3-5')
-    },
-    {
-      id: 'modern',
-      name: TEMPLATES.modern.name,
-      description: TEMPLATES.modern.description,
-      experienceLevels: ['all', '3-5', '5-10', '10-plus'],
-      isRecommended: resumeData.personal.experienceLevel === '5-10' || resumeData.personal.experienceLevel === '10-plus'
-    },
-    {
-      id: 'skills',
-      name: TEMPLATES.skills.name,
-      description: TEMPLATES.skills.description,
-      experienceLevels: ['all', 'no-experience', 'less-than-3', '3-5'],
-      isRecommended: false
-    },
-    {
-      id: 'academic',
-      name: TEMPLATES.academic.name,
-      description: TEMPLATES.academic.description,
-      experienceLevels: ['all', 'no-experience', 'less-than-3'],
-      isRecommended: resumeData.personal.isStudent || resumeData.personal.experienceLevel === 'no-experience'
-    }
-  ];
+  const [finalTemplates, setFinalTemplates] = useState([]);
+  const [filtersRelaxed, setFiltersRelaxed] = useState(false);
+  const [allTemplatesCount, setAllTemplatesCount] = useState(0);
 
   const experienceLevels = [
     { id: 'all', label: 'All Levels' },
@@ -78,43 +50,46 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
     { id: 'without', label: 'Without Photo' }
   ];
 
-  const filteredTemplates = templates.map(template => {
-    // Calculate if template matches filters for highlighting
-    const matchesExperience = !selectedFilters.experienceLevel || 
-      selectedFilters.experienceLevel === 'all' || 
-      template.experienceLevels.includes(selectedFilters.experienceLevel) ||
-      template.experienceLevels.includes('all');
+  const densities = [
+    { id: 'any', label: 'Any Density' },
+    { id: 'compact', label: 'Compact' },
+    { id: 'balanced', label: 'Standard' },
+    { id: 'airy', label: 'Relaxed' }
+  ];
+
+  // Calculate template scores and rankings - simplified dependencies
+  useEffect(() => {
+    // Generate expanded template list
+    const expandedTemplates = generateExpandedTemplateList(userData);
     
-    // For layout filter - all templates are ATS-safe and single column
-    const matchesLayout = !selectedFilters.layout || selectedFilters.layout === 'ats-safe' || selectedFilters.layout === 'one-column';
+    setAllTemplatesCount(expandedTemplates.length);
     
-    // For style filter - match based on template type
-    const isProfessionalStyle = template.name.includes('Modern');
-    const isMinimalStyle = template.name.includes('Skills') || template.name.includes('Academic');
-    const isClassicStyle = template.name.includes('Classic');
+    // Score each template variant
+    const scoredTemplates = expandedTemplates.map(template => 
+      scoreTemplateVariant(template, selectedFilters, userData)
+    );
+
+    // Sort by score (highest first)
+    const sortedTemplates = [...scoredTemplates].sort((a, b) => b.score - a.score);
     
-    const matchesStyle = !selectedFilters.style || 
-      selectedFilters.style === 'professional' && (isProfessionalStyle || isClassicStyle) ||
-      selectedFilters.style === 'minimal' && (isMinimalStyle);
+    // Apply fallback logic for minimum visibility
+    const { templates, filtersRelaxed: relaxed } = applyFallbackLogic(
+      sortedTemplates, 
+      scoredTemplates, 
+      selectedFilters
+    );
     
-    // For photo filter - match based on current template variant
-    const currentVariant = templateVariants[template.id] || {};
-    const hasPhoto = currentVariant.showPhoto === true;
-    
-    const matchesPhoto = !selectedFilters.photo || 
-      selectedFilters.photo === 'any' ||
-      selectedFilters.photo === 'with' && hasPhoto ||
-      selectedFilters.photo === 'without' && !hasPhoto;
-    
-    // Template matches if it matches experience level, layout, style, and photo preferences
-    const matchesFilters = matchesExperience && matchesLayout && matchesStyle && matchesPhoto;
-    
-    // Add match status to template for highlighting
-    return {
-      ...template,
-      matchesFilters: matchesFilters
-    };
-  });
+    setFinalTemplates(templates);
+    setFiltersRelaxed(relaxed);
+  }, [
+    selectedFilters.experienceLevel,
+    selectedFilters.layout,
+    selectedFilters.style,
+    selectedFilters.photo,
+    selectedFilters.density,
+    userData.experienceLevel,
+    userData.isStudent
+  ]);
 
   const handleFilterChange = (filterType, value) => {
     setSelectedFilters(prev => ({
@@ -124,14 +99,63 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
   };
 
   const handleTemplateSelect = (templateId) => {
-    updateTemplate(templateId);
-    // Update template variant if there are variants for this template
-    if (templateVariants[templateId]) {
-      Object.entries(templateVariants[templateId]).forEach(([variant, value]) => {
-        updateTemplateVariant(templateId, variant, value);
+    // Extract the base template ID from the variant ID
+    const baseId = templateId.split('-')[0];
+    updateTemplate(baseId);
+    
+    // Update template variant with the specific config for this variant
+    const selectedVariant = finalTemplates.find(v => v.id === templateId);
+    if (selectedVariant && selectedVariant.config) {
+      Object.entries(selectedVariant.config).forEach(([key, value]) => {
+        updateTemplateVariant(baseId, key, value);
       });
     }
-    onSelectTemplate(templateId);
+    onSelectTemplate(baseId);
+  };
+
+  // Get relevance label for template
+  const getRelevanceLabel = (template) => {
+    if (template.isRecommended) return 'Recommended';
+    if (template.matchesFilters) return 'Good Fit';
+    return 'Less Relevant';
+  };
+
+  // Get variant badges for template
+  const getVariantBadges = (template) => {
+    const badges = [];
+    
+    // Density badge
+    if (template.config.density) {
+      const densityLabels = {
+        'compact': 'Compact',
+        'balanced': 'Standard', 
+        'airy': 'Relaxed'
+      };
+      badges.push(densityLabels[template.config.density] || template.config.density);
+    }
+    
+    // Photo badge
+    if (template.config.photoPlacement && template.config.photoPlacement !== 'none') {
+      const photoLabels = {
+        'inline-header': 'Inline Photo',
+        'above-name': 'Above Name',
+        'right-block': 'Right Photo'
+      };
+      badges.push(photoLabels[template.config.photoPlacement] || 'Photo');
+    }
+    
+    // Header alignment badge
+    if (template.config.headerVariant) {
+      const headerLabels = {
+        'left-stacked': 'Left Aligned',
+        'centered-inline': 'Centered',
+        'large-name': 'Large Name',
+        'medium-title': 'Medium Title'
+      };
+      badges.push(headerLabels[template.config.headerVariant] || 'Custom Header');
+    }
+    
+    return badges;
   };
 
   return (
@@ -139,105 +163,133 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
       <div className="container mx-auto px-4 py-8">
         <div className="mb-10 text-center">
           <h1 className="text-4xl font-bold text-gray-800 mb-2">Choose Your Template</h1>
-          <p className="text-gray-600 text-lg max-w-2xl mx-auto">Select from our professionally designed templates to create your perfect resume</p>
+          <p className="text-gray-600 text-lg max-w-2xl mx-auto">
+            Select from {allTemplatesCount} professionally designed variants to create your perfect resume
+          </p>
         </div>
 
         <div className="flex flex-col lg:flex-row gap-8">
           {/* Left Sidebar - Filters */}
-          <div className="lg:w-1/4 bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-            <button
-              onClick={onBack}
-              className="flex items-center text-gray-600 hover:text-gray-800 mb-6 transition-colors"
-            >
-              ← Back
-            </button>
-            <h2 className="text-xl font-semibold text-gray-800 mb-6">Filters</h2>
+          <div className="lg:w-1/4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <div className="flex items-center justify-between mb-6">
+              <button
+                onClick={onBack}
+                className="flex items-center text-gray-600 hover:text-gray-800 transition-colors text-sm font-medium"
+              >
+                ← Back
+              </button>
+              <button
+                onClick={() => setSelectedFilters({
+                  experienceLevel: '',
+                  layout: 'ats-safe',
+                  style: 'professional',
+                  photo: 'any',
+                  density: 'any'
+                })}
+                className="text-sm text-gray-500 hover:text-gray-700 transition-colors"
+              >
+                Clear All
+              </button>
+            </div>
+            <h2 className="text-xl font-semibold text-gray-800 mb-6">Filter Templates</h2>
             
-            <div className="space-y-8">
+            <div className="space-y-6">
               <div>
-                <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                  <span className="w-8 h-0.5 bg-blue-500"></span>
-                  Experience Level
-                </h3>
-                <div className="space-y-3">
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm uppercase tracking-wide">Experience Level</h3>
+                <div className="flex flex-wrap gap-2">
                   {experienceLevels.map(level => (
-                    <label key={level.id} className="flex items-center cursor-pointer p-3 rounded-lg hover:bg-gray-50 transition-colors">
-                      <input
-                        type="radio"
-                        name="experienceLevel"
-                        value={level.id}
-                        checked={selectedFilters.experienceLevel === level.id}
-                        onChange={(e) => handleFilterChange('experienceLevel', e.target.value)}
-                        className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500 focus:ring-2"
-                      />
-                      <span className="ml-3 text-gray-700 font-medium">{level.label}</span>
-                    </label>
+                    <button
+                      key={level.id}
+                      type="button"
+                      onClick={() => handleFilterChange('experienceLevel', level.id)}
+                      className={`px-3 py-2 text-xs rounded-full transition-colors ${
+                        selectedFilters.experienceLevel === level.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {level.label}
+                    </button>
                   ))}
                 </div>
               </div>
 
               <div>
-                <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                  <span className="w-8 h-0.5 bg-indigo-500"></span>
-                  Layout
-                </h3>
-                <div className="space-y-3">
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm uppercase tracking-wide">Layout</h3>
+                <div className="flex flex-wrap gap-2">
                   {layouts.map(layout => (
-                    <label key={layout.id} className="flex items-center cursor-pointer p-3 rounded-lg hover:bg-gray-50 transition-colors">
-                      <input
-                        type="radio"
-                        name="layout"
-                        value={layout.id}
-                        checked={selectedFilters.layout === layout.id}
-                        onChange={(e) => handleFilterChange('layout', e.target.value)}
-                        className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500 focus:ring-2"
-                      />
-                      <span className="ml-3 text-gray-700 font-medium">{layout.label}</span>
-                    </label>
+                    <button
+                      key={layout.id}
+                      type="button"
+                      onClick={() => handleFilterChange('layout', layout.id)}
+                      className={`px-3 py-2 text-xs rounded-full transition-colors ${
+                        selectedFilters.layout === layout.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {layout.label}
+                    </button>
                   ))}
                 </div>
               </div>
 
               <div>
-                <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                  <span className="w-8 h-0.5 bg-purple-500"></span>
-                  Style
-                </h3>
-                <div className="space-y-3">
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm uppercase tracking-wide">Style</h3>
+                <div className="flex flex-wrap gap-2">
                   {styles.map(style => (
-                    <label key={style.id} className="flex items-center cursor-pointer p-3 rounded-lg hover:bg-gray-50 transition-colors">
-                      <input
-                        type="radio"
-                        name="style"
-                        value={style.id}
-                        checked={selectedFilters.style === style.id}
-                        onChange={(e) => handleFilterChange('style', e.target.value)}
-                        className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500 focus:ring-2"
-                      />
-                      <span className="ml-3 text-gray-700 font-medium">{style.label}</span>
-                    </label>
+                    <button
+                      key={style.id}
+                      type="button"
+                      onClick={() => handleFilterChange('style', style.id)}
+                      className={`px-3 py-2 text-xs rounded-full transition-colors ${
+                        selectedFilters.style === style.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {style.label}
+                    </button>
                   ))}
                 </div>
               </div>
               
               <div>
-                <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                  <span className="w-8 h-0.5 bg-yellow-500"></span>
-                  Photo
-                </h3>
-                <div className="space-y-3">
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm uppercase tracking-wide">Photo</h3>
+                <div className="flex flex-wrap gap-2">
                   {photos.map(photo => (
-                    <label key={photo.id} className="flex items-center cursor-pointer p-3 rounded-lg hover:bg-gray-50 transition-colors">
-                      <input
-                        type="radio"
-                        name="photo"
-                        value={photo.id}
-                        checked={selectedFilters.photo === photo.id}
-                        onChange={(e) => handleFilterChange('photo', e.target.value)}
-                        className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500 focus:ring-2"
-                      />
-                      <span className="ml-3 text-gray-700 font-medium">{photo.label}</span>
-                    </label>
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => handleFilterChange('photo', photo.id)}
+                      className={`px-3 py-2 text-xs rounded-full transition-colors ${
+                        selectedFilters.photo === photo.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {photo.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              
+              <div>
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm uppercase tracking-wide">Density</h3>
+                <div className="flex flex-wrap gap-2">
+                  {densities.map(density => (
+                    <button
+                      key={density.id}
+                      type="button"
+                      onClick={() => handleFilterChange('density', density.id)}
+                      className={`px-3 py-2 text-xs rounded-full transition-colors ${
+                        selectedFilters.density === density.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {density.label}
+                    </button>
                   ))}
                 </div>
               </div>
@@ -246,128 +298,88 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
 
           {/* Main Area - Template Cards */}
           <div className="lg:w-3/4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              {filteredTemplates.map(template => {
-                const variant = templateVariants[template.id] || {};
+            <div className="mb-6 flex justify-between items-center">
+              <p className="text-gray-600 text-sm">
+                Showing {finalTemplates.length} of {allTemplatesCount} ATS-safe templates
+                {filtersRelaxed && (
+                  <span className="ml-2 text-orange-600 text-xs">
+                    • Showing best matches. Some filters relaxed.
+                  </span>
+                )}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
+              {finalTemplates.map(template => {
+                const relevanceLabel = getRelevanceLabel(template);
+                const variantBadges = getVariantBadges(template);
+                
                 return (
-                <div key={template.id} className={`bg-white rounded-2xl shadow-md border ${template.matchesFilters ? 'border-blue-200 shadow-lg' : 'border-gray-200'} hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1 overflow-hidden`}>
-                  <div className="p-5">
-                    <div className="flex justify-between items-start mb-3">
-                      <div>
-                        <h3 className="text-lg font-semibold text-gray-800 mb-1">{template.name}</h3>
-                        <p className="text-gray-600 text-xs">{template.description}</p>
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        {template.isRecommended && (
-                          <span className="px-2 py-1 bg-gradient-to-r from-green-400 to-green-500 text-white text-xs font-medium rounded-full shadow-sm">
-                            Recommended
-                          </span>
-                        )}
-                        {!template.matchesFilters && (
-                          <span className="px-2 py-1 bg-gray-100 text-gray-500 text-xs font-medium rounded-full">
-                            Less Relevant
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    
-                    <div className="mb-3 p-2 bg-gray-50 rounded border border-gray-200 overflow-hidden" style={{ height: '200px' }}>
-                      <div className="transform origin-top-left" style={{ transform: 'scale(0.32)', transformOrigin: 'top left' }}>
-                        <Suspense fallback={<div className="text-xs text-center py-8 text-gray-500">Loading preview...</div>}>
-                          <div className="max-w-[210mm] bg-white text-black text-xs">
-                            <TemplateSelector 
-                              currentTemplateId={template.id}
-                              templateVariants={templateVariants[template.id] || {}}
-                              mockData={true}
-                            />
-                          </div>
-                        </Suspense>
-                      </div>
-                    </div>
-                    
-                    <div className="flex flex-wrap gap-1.5 mb-3">
-                      <span className="px-2 py-1 bg-green-50 text-green-700 text-xs font-medium rounded-full">
-                        ATS Safe
-                      </span>
-                      <span className="px-2 py-1 bg-blue-50 text-blue-700 text-xs font-medium rounded-full">
-                        Single Column
-                      </span>
-                      <span className="px-2 py-1 bg-purple-50 text-purple-700 text-xs font-medium rounded-full">
-                        {template.name.includes('Modern') ? 'Professional' : 
-                         template.name.includes('Skills') ? 'Tech-Focused' : 
-                         template.name.includes('Academic') ? 'Entry-Level' : 'Universal'}
-                      </span>
-                      <span className="px-2 py-1 bg-yellow-50 text-yellow-700 text-xs font-medium rounded-full">
-                        Photo: {variant.showPhoto ? 'On' : 'Off'}
-                      </span>
-                    </div>
-                    
-                    {/* Variant Selectors */}
-                    <div className="mb-3 p-2 bg-gray-50 rounded border border-gray-200">
-                      <div className="text-xs font-medium text-gray-700 mb-2">Variants</div>
-                      
-                      {/* Experience Level Selector */}
-                      <div className="mb-2">
-                        <label className="text-xs text-gray-600 mb-1 block">Experience</label>
-                        <select 
-                          value={variant.experienceLevel || ''}
-                          onChange={(e) => {
-                            updateTemplateVariant(template.id, 'experienceLevel', e.target.value);
-                          }}
-                          className="w-full p-1.5 text-xs border border-gray-300 rounded bg-white"
-                        >
-                          <option value="">Default</option>
-                          <option value="no-experience">No Experience</option>
-                          <option value="less-than-3">Less than 3 Years</option>
-                          <option value="3-5">3-5 Years</option>
-                          <option value="5-10">5-10 Years</option>
-                          <option value="10-plus">10+ Years</option>
-                        </select>
-                      </div>
-                      
-                      {/* Photo Toggle */}
-                      <div>
-                        <label className="text-xs text-gray-600 mb-1 block">Photo</label>
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateTemplateVariant(template.id, 'showPhoto', true);
-                            }}
-                            className={`flex-1 py-1 px-2 text-xs rounded border transition-colors ${
-                              variant.showPhoto === true 
-                                ? 'bg-blue-100 border-blue-500 text-blue-700' 
-                                : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
-                            }`}
-                          >
-                            On
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateTemplateVariant(template.id, 'showPhoto', false);
-                            }}
-                            className={`flex-1 py-1 px-2 text-xs rounded border transition-colors ${
-                              variant.showPhoto === false 
-                                ? 'bg-blue-100 border-blue-500 text-blue-700' 
-                                : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
-                            }`}
-                          >
-                            Off
-                          </button>
+                <div key={template.id} className="flex flex-col min-h-[520px] rounded-xl border border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow">
+                  <div className="p-5 h-full flex flex-col">
+                    {/* Preview wrapper */}
+                    <div className="mb-3 p-2 bg-gray-50 rounded border border-gray-200 flex-1">
+                      <div className="h-[260px] w-full flex items-center justify-center overflow-hidden bg-slate-50 rounded-md">
+                        <div className="origin-top scale-[0.23] w-[794px] h-[1123px]">
+                          <Suspense fallback={<div className="text-xs text-center py-8 text-gray-500">Loading preview...</div>}>
+                            <div className="max-w-[210mm] bg-white text-black text-xs">
+                              <TemplateSelector 
+                                currentTemplateId={template.baseId}
+                                templateVariants={template.config}
+                                mockData={true}
+                              />
+                            </div>
+                          </Suspense>
                         </div>
                       </div>
                     </div>
                     
+                    {/* Template name + description */}
+                    <div className="flex justify-between items-start mb-3">
+                      <div className="flex-1">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-1">{template.name}</h3>
+                        <p className="text-gray-600 text-xs">{template.description}</p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 ml-2">
+                        <span className={`px-2 py-1 text-xs font-medium rounded-full ${
+                          template.isRecommended 
+                            ? 'bg-gradient-to-r from-green-400 to-green-500 text-white shadow-sm'
+                            : template.matchesFilters
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-gray-100 text-gray-500'
+                        }`}>
+                          {relevanceLabel}
+                        </span>
+                      </div>
+                    </div>
+                    
+                    {/* Variant badges */}
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {variantBadges.map((badge, index) => (
+                        <span 
+                          key={index}
+                          className="px-2 py-1 bg-indigo-100 text-indigo-700 text-xs font-medium rounded-full border border-indigo-200"
+                        >
+                          {badge}
+                        </span>
+                      ))}
+                      <span className="px-2 py-1 bg-green-100 text-green-700 text-xs font-medium rounded-full border border-green-200">
+                        ATS Safe
+                      </span>
+                      <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded-full border border-blue-200">
+                        Single Column
+                      </span>
+                    </div>
+                    
+                    {/* CTA button */}
                     <button
                       onClick={() => handleTemplateSelect(template.id)}
                       className={`w-full py-2.5 px-3 rounded-lg font-medium transition-all ${
-                        currentTemplate === template.id
+                        currentTemplate === template.baseId
                           ? 'bg-blue-600 text-white hover:bg-blue-700'
                           : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
                       }`}
                     >
-                      {currentTemplate === template.id ? 'Selected' : 'Use Template'}
+                      {currentTemplate === template.baseId ? 'Selected' : 'Use Template'}
                     </button>
                   </div>
                 </div>
@@ -380,6 +392,10 @@ const TemplateSelectionPage = ({ onBack, onSelectTemplate }) => {
         <div className="mt-10 text-center">
           <p className="text-gray-700 text-sm max-w-2xl mx-auto font-medium">
             All templates are single-column and optimized for ATS systems.
+          </p>
+          <p className="text-gray-600 text-xs max-w-2xl mx-auto mt-2">
+            {allTemplatesCount} unique variants generated from {Object.keys(generateExpandedTemplateList(userData)).length} base templates. 
+            Each variant offers distinct visual styling while maintaining ATS compatibility.
           </p>
         </div>
       </div>

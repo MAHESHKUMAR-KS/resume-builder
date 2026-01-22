@@ -1099,12 +1099,15 @@ const SummarySection = () => {
 };
 
 const PreviewSection = () => {
-  const { resumeData, currentTemplate, updateTemplate } = useResume();
+  const { resumeData, currentTemplate, updateTemplate, updateTemplateVariant } = useResume();
+  
+  // Get template variants from resumeData
+  const templateVariants = resumeData.templateVariants || {};
   
   const TemplateSelector = React.lazy(() => import('./components/templates/TemplateSelector'));
   
   const handleExportPDF = () => {
-   
+    
     import('html2pdf.js').then((module) => {
       const html2pdf = module.default;
       
@@ -1122,6 +1125,20 @@ const PreviewSection = () => {
     });
   };
   
+  // Handle template variant changes
+  const handleSpacingChange = (value) => {
+    updateTemplateVariant(currentTemplate, 'spacing', value);
+  };
+  
+  const handleHeaderAlignmentChange = (value) => {
+    updateTemplateVariant(currentTemplate, 'headerAlignment', value);
+  };
+  
+  const handlePhotoToggle = () => {
+    const newValue = !templateVariants[currentTemplate]?.showPhoto;
+    updateTemplateVariant(currentTemplate, 'showPhoto', newValue);
+  };
+  
   return (
     <div>
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
@@ -1136,6 +1153,86 @@ const PreviewSection = () => {
           <FileText size={20} />
           Export PDF
         </button>
+      </div>
+      
+      {/* Variant Controls */}
+      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+        <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+          <Palette size={18} className="text-blue-500" />
+          Template Variants
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Spacing Control */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Spacing</label>
+            <div className="flex gap-1">
+              {['compact', 'normal', 'relaxed'].map((spacing) => (
+                <button
+                  key={spacing}
+                  type="button"
+                  onClick={() => handleSpacingChange(spacing)}
+                  className={`flex-1 py-2 px-3 text-xs rounded border transition-colors ${
+                    ((templateVariants[currentTemplate] || {})?.spacing || 'normal') === spacing 
+                      ? 'bg-blue-100 border-blue-500 text-blue-700 font-medium' 
+                      : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {spacing.charAt(0).toUpperCase() + spacing.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          {/* Header Alignment Control */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Header</label>
+            <div className="flex gap-1">
+              {['left', 'center'].map((alignment) => (
+                <button
+                  key={alignment}
+                  type="button"
+                  onClick={() => handleHeaderAlignmentChange(alignment)}
+                  className={`flex-1 py-2 px-3 text-xs rounded border transition-colors ${
+                    ((templateVariants[currentTemplate] || {})?.headerAlignment || 'left') === alignment 
+                      ? 'bg-blue-100 border-blue-500 text-blue-700 font-medium' 
+                      : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {alignment.charAt(0).toUpperCase() + alignment.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          {/* Photo Toggle Control */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Photo</label>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => updateTemplateVariant(currentTemplate, 'showPhoto', true)}
+                className={`flex-1 py-2 px-3 text-xs rounded border transition-colors ${
+                  (templateVariants[currentTemplate] || {})?.showPhoto 
+                    ? 'bg-blue-100 border-blue-500 text-blue-700 font-medium' 
+                    : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                On
+              </button>
+              <button
+                type="button"
+                onClick={() => updateTemplateVariant(currentTemplate, 'showPhoto', false)}
+                className={`flex-1 py-2 px-3 text-xs rounded border transition-colors ${
+                  !(templateVariants[currentTemplate] || {})?.showPhoto 
+                    ? 'bg-blue-100 border-blue-500 text-blue-700 font-medium' 
+                    : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                Off
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       
       <Suspense fallback={<div>Loading resume template...</div>}>
